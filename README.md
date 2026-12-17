@@ -15,14 +15,20 @@ Yuke Brilliant Hestiavin (5024241016)
 - **Deep sleep** dipakai saat layar mati dan menunggu tombol. Fase ini paling lama (bisa berjam-jam), jadi harus pakai mode yang arusnya paling kecil. Kehilangan isi RAM tidak masalah karena tiap bangun program cukup mulai dari awal. Jumlah bangun disimpan di RTC memory (`RTC_DATA_ATTR`).
 - **Light sleep** dipakai saat layar nyala dan menunggu sensor siap (DHT11 butuh jeda minimal 2 s antar baca). Di sini tidak bisa deep sleep karena deep sleep sama dengan reboot: driver I2C, data, dan status program harus diulang dari awal, dan boot ulang tiap 5 detik justru lebih boros. Light sleep cuma menghentikan CPU, lalu program lanjut dari baris berikutnya. OLED tetap menampilkan gambar karena punya RAM sendiri.
 
+
 ## Wiring
 
-| Komponen | Pin ESP32-S3 |
+Skematik lengkap ada di [laporan/gambar/skematik.pdf](laporan/gambar/skematik.pdf).
+
+| Komponen | Sambungan |
 |---|---|
 | DHT11 data | GPIO 4 |
 | Tombol | GPIO 5 ke 3.3V (pulldown internal) |
-| OLED SDA | GPIO 8 |
-| OLED SCL | GPIO 9 |
+| OLED SDA / SCL | GPIO 8 / GPIO 9 |
+| Baterai 18650 2S | IN LM2596S |
+| LM2596S (disetel 5,0 V) | OUT ke pin 5V dan GND board |
+
+Cabut USB selama board pakai baterai.
 
 ## Build
 
@@ -33,52 +39,32 @@ idf.py set-target esp32s3
 idf.py build flash monitor
 ```
 
-## Pengukuran arus tiap fase
+`PAKAI_SLEEP` di `main/main.c` bisa diganti ke `0` untuk versi tanpa sleep (pembanding arus).
 
-Multimeter (mode mA / uA) dipasang seri di jalur 3.3V. Setiap pindah fase program mencetak penanda di serial monitor, contoh:
+Selama deep sleep port USB hilang, jadi untuk flash ulang tahan BOOT, tekan RST, lalu lepas BOOT.
 
-```
-I (312) fp_embed: [FASE] LIGHT SLEEP (fase sebelumnya 48 ms)
-I (1315) fp_embed: [FASE] AKTIF (fase sebelumnya 1003 ms)
-```
+## Hasil ukur arus
 
-Angka "fase sebelumnya" itu durasi fase, dipakai untuk menghitung umur baterai.
+Multimeter DT-830B range 200 mA. A1 dipasang antara baterai dan LM2596S, A2 antara LM2596S dan pin 5V board. Fase dikenali dari layar: nyala berarti light sleep, mati berarti deep sleep.
 
-Catatan: kalau diukur di devkit, arus deep sleep biasanya jadi beberapa mA karena LED power, regulator, dan chip USB-UART ikut makan arus. Untuk angka yang benar ukur langsung di pin 3.3V modul, atau sebutkan di laporan bahwa angkanya termasuk board.
-
-## Perhitungan umur baterai 2000 mAh
-
-Kolom estimasi diambil dari datasheet (ESP32-S3, SSD1306, DHT11). Kolom ukur diisi dari hasil multimeter.
-
-| Fase | Durasi per tekan | Arus estimasi | Arus ukur |
+| Fase | Durasi per tekan | A1 (baterai) | A2 (5V) |
 |---|---|---|---|
-| Aktif (boot, baca sensor, kirim ke OLED) | ~0,55 s | ~55 mA | |
-| Light sleep, layar nyala | ~21 s | ~15,4 mA | |
-| Deep sleep, layar mati | sisa waktu | ~0,12 mA | |
+| Aktif | ~0,55 s | 48,5 mA (lonjakan) | 37,3 mA (lonjakan) |
+| Light sleep, layar nyala | 21 s | 18,5 mA | 12,6 mA |
+| Deep sleep, layar mati | sisa waktu | 11,7 mA | 3,9 mA |
 
-Asumsi tombol ditekan 20 kali sehari.
+Deep sleep masih 11,7 mA karena LM2596S dan LED/regulator di board. ESP32-S3 sendiri cuma sekitar 10 uA. Dengan tegangan baterai 7,4 V, saat deep sleep sekitar 77% daya baterai habis di LM2596S.
 
-Muatan per tekan:
+## Umur baterai 2000 mAh
 
-```
-aktif       = 0,55 s x 55 mA   = 30,3 mAs
-light sleep = 21 s   x 15,4 mA = 323,4 mAs
-total       = 353,7 mAs = 0,098 mAh
-```
-
-Per hari:
+Asumsi tombol ditekan 20 kali sehari, kapasitas terpakai 80%.
 
 ```
-20 tekan    = 20 x 0,098 mAh  = 1,97 mAh
-deep sleep  = 24 h x 0,12 mA  = 2,88 mAh
-total       = 4,85 mAh/hari
+per tekan   = 0,55 s x 48,5 mA + 21 s x 18,5 mA = 415,2 mAs = 0,115 mAh
+per hari    = 20 x 0,115 + 24 h x 11,7 mA      = 2,31 + 280,8 = 283,1 mAh
+umur        = 2000 x 0,8 / 283,1                = 5,7 hari
 ```
 
-Umur baterai:
+Tanpa sleep tidak sempat diukur. Kalau diperkirakan dari data di atas (48,5 mA saat layar nyala, 41,7 mA saat nunggu tombol), umurnya sekitar 38 jam.
 
-```
-2000 mAh / 4,85 mAh per hari = 413 hari
-dengan faktor 0,8 (baterai tidak bisa dipakai sampai habis) = 330 hari
-```
-
-Dari hitungan ini terlihat yang paling makan baterai justru deep sleep (karena waktunya paling lama) dan layar saat nyala. Arus standby DHT11 (~0,1 mA) mendominasi arus deep sleep, jadi kalau mau lebih hemat VCC DHT11 bisa diambil dari GPIO dan dimatikan sebelum deep sleep.
+Perhitungan lengkap dan pembahasannya ada di [laporan/laporan_fp.pdf](laporan/laporan_fp.pdf).
