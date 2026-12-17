@@ -1,0 +1,81 @@
+\documentclass[border=8pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[european,straightvoltages]{circuitikz}
+
+\begin{document}
+\begin{circuitikz}[font=\small, line width=0.6pt]
+\ctikzset{bipoles/length=1.1cm}
+
+% kotak modul
+\draw[thick] (5,0.3) rectangle (8,4.7);
+\node[align=center, font=\bfseries\small] at (6.5,2.5) {LM2596S\\[-1pt]\footnotesize\mdseries\textit{buck} 5\,V};
+\node[right] at (5,4) {IN+};
+\node[right] at (5,1) {IN$-$};
+\node[left] at (8,4) {OUT+};
+\node[left] at (8,1) {OUT$-$};
+
+\draw[thick] (11,-4.5) rectangle (15,5.5);
+\node[align=center, font=\bfseries\small] at (13,0.5) {ESP32-S3\\[-1pt]\footnotesize\mdseries DevKit};
+\node[right] at (11,4) {5V};
+\node[right] at (11,1) {GND};
+\node[left] at (15,5) {3V3};
+\node[left] at (15,3.3) {GPIO4};
+\node[left] at (15,1) {GPIO5};
+\node[left] at (15,-1) {GPIO8 (SDA)};
+\node[left] at (15,-2) {GPIO9 (SCL)};
+\node[left] at (15,-3.8) {GND};
+
+\draw[thick] (19,2.4) rectangle (22.4,4.2);
+\node[align=center, font=\bfseries\small] at (21.1,3.3) {DHT11\\[-1pt]\footnotesize\mdseries modul};
+\node[right, font=\footnotesize] at (19,3.8) {VCC};
+\node[right, font=\footnotesize] at (19,3.3) {DATA};
+\node[right, font=\footnotesize] at (19,2.8) {GND};
+
+\draw[thick] (19,-3.2) rectangle (22.4,0);
+\node[align=center, font=\bfseries\small] at (21.3,-1.6) {OLED\\[-1pt]\footnotesize\mdseries SSD1306\\[-1pt]\footnotesize\mdseries 128x64};
+\node[right, font=\footnotesize] at (19,-0.4) {VCC};
+\node[right, font=\footnotesize] at (19,-1) {SDA};
+\node[right, font=\footnotesize] at (19,-2) {SCL};
+\node[right, font=\footnotesize] at (19,-2.7) {GND};
+
+% catu daya
+\draw (0,4) to[battery1, l=BT2] (0,2.5) to[battery1, l=BT1] (0,1);
+\node[font=\footnotesize] at (0.35,4.3) {$+$};
+\node[font=\footnotesize] at (0.35,0.7) {$-$};
+\draw (0,4) to[ammeter, l=$A_1$] (3.4,4) -- (5,4);
+\draw (0,1) -- (5,1);
+\draw (2.5,1) node[circ]{} -- (2.5,0.5) node[ground]{};
+\node[align=center, font=\footnotesize] at (-1.6,2.5) {18650\\2S\\7,4\,V};
+
+\draw (8,4) to[ammeter, l=$A_2$] (11,4);
+\draw (8,1) -- (11,1);
+
+% sensor dan layar
+\draw (15,5) -- (16.2,5) node[right]{3V3};
+\draw (15,3.3) -- (19,3.3);
+\draw (19,3.8) -- (18,3.8) node[left]{3V3};
+\draw (19,2.8) -- (18.5,2.8) -- (18.5,2.4) node[ground]{};
+
+\draw (15,1) -- (16.6,1) to[push button, l=SW1] (18.6,1) -- (19.2,1) node[right]{3V3};
+\node[font=\footnotesize\itshape] at (17.6,0.35) {\textit{pull-down} internal};
+
+\draw (15,-1) -- (19,-1);
+\draw (15,-2) -- (19,-2);
+\draw (19,-0.4) -- (18,-0.4) node[left]{3V3};
+\draw (19,-2.7) -- (18.5,-2.7) -- (18.5,-3.1) node[ground]{};
+
+\draw (15,-3.8) -- (16,-3.8) -- (16,-4.2) node[ground]{};
+
+% catatan
+\node[draw, align=left, font=\footnotesize, anchor=north west, text width=9.2cm, inner sep=5pt] at (-2.4,-1) {%
+\textbf{Catatan}\\
+$A_1$ : arus dari baterai (dipakai untuk umur baterai)\\
+$A_2$ : arus sisi 5\,V, diganti jumper bila tidak diukur\\
+LM2596S disetel 5,0\,V sebelum disambung ke board\\
+USB dilepas selama board dicatu baterai\\
+Modul DHT11 sudah memiliki resistor \textit{pull-up}\\
+Label 3V3 terhubung ke pin 3V3 ESP32-S3};
+
+\end{circuitikz}
+\end{document}

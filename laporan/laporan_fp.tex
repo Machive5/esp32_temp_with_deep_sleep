@@ -1,0 +1,422 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[a4paper,top=25mm,bottom=25mm,left=30mm,right=30mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{gambar/}}
+
+\linespread{1.15}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\emergencystretch=3em
+
+\renewcommand{\abstractname}{Abstrak}
+\renewcommand{\refname}{Daftar Pustaka}
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\lstlistingname}{Listing}
+
+\captionsetup{font=small,skip=6pt}
+
+\lstset{
+  language=C,
+  basicstyle=\ttfamily\footnotesize,
+  frame=tb,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+% Bagian yang masih harus diisi ditandai dengan kotak.
+\newcommand{\isi}[1]{\fbox{\footnotesize\itshape #1}}
+
+\tikzset{
+  blok/.style={draw, thick, rounded corners=2pt, align=center, minimum height=11mm,
+               minimum width=30mm, font=\small},
+  panah/.style={-{Stealth[length=2.2mm]}, thick},
+  lbl/.style={font=\footnotesize, fill=white, inner sep=1pt}
+}
+
+\pagestyle{plain}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{0.8cm}
+
+\includegraphics[width=3.8cm]{logo_tekkom.png}
+
+\vspace{1.4cm}
+
+{\large LAPORAN FINAL PROJECT\par}
+
+\vspace{0.6cm}
+
+{\Large\bfseries
+Termometer Tampil Saat Ditekan: Node Sensor Hemat Energi dengan Deep Sleep dan Light Sleep pada ESP32-S3\par}
+
+\vspace{0.6cm}
+
+{\normalsize Sistem Tertanam\par}
+
+\vspace{1.6cm}
+
+\begin{tabular}{@{}l@{\hspace{1.2em}}l@{}}
+  \textbf{Anggota Kelompok} & \textbf{NRP} \\[4pt]
+  Yuke Brilliant Hestiavin & 5024241016 \\
+  Abrar Rafi Dwianto       & 5024241046 \\
+\end{tabular}
+
+\vspace{1.4cm}
+
+Dosen Pengampu\\[0.25cm]
+\textbf{Dr.\ Muhtadin, S.T., M.T.}
+
+\vfill
+
+Departemen Teknik Komputer\\
+Institut Teknologi Sepuluh Nopember
+
+\vspace{0.5cm}
+
+2026
+\end{titlepage}
+
+\setcounter{page}{1}
+
+\begin{abstract}
+\noindent Kami memilih alternatif E dari tugas final, yaitu termometer yang hanya menampilkan suhu saat tombol ditekan. Sistem memakai ESP32-S3, sensor DHT11, dan layar OLED SSD1306 128x64 lewat I\textsuperscript{2}C. Selama tidak dipakai, layar dimatikan dan ESP32-S3 masuk \textit{deep sleep} dengan tombol sebagai satu-satunya sumber bangun (ext0). Setelah tombol ditekan, layar menyala dan suhu dibaca lima kali. Jeda antar pembacaan (1 detik lalu 5 detik) dipakai untuk \textit{light sleep} karena DHT11 memang butuh waktu jeda minimal 2 detik, sementara program harus melanjutkan pekerjaannya tanpa boot ulang. Arus tiap fase diukur dengan multimeter yang dipasang seri dengan baterai, lalu dibandingkan dengan perkiraan arus versi tanpa \textit{sleep}. Arus terukur di sisi baterai adalah 18,5~mA saat \textit{light sleep} dan 11,7~mA saat \textit{deep sleep}. Dengan 20 kali penekanan per hari, baterai 2000~mAh bertahan sekitar 5,7 hari, dibanding sekitar 38 jam jika tanpa \textit{sleep} (perkiraan dari data ukur). Hampir seluruh arus \textit{deep sleep} ternyata berasal dari regulator dan komponen di board, bukan dari ESP32-S3.
+
+\vspace{4pt}
+\noindent\textbf{Kata Kunci:} ESP32-S3, \textit{deep sleep}, \textit{light sleep}, DHT11, SSD1306, umur baterai.
+\end{abstract}
+
+\section{Pendahuluan}
+
+Termometer genggam jarang dilihat. Dalam sehari mungkin hanya dicek belasan kali, dan setiap kali dilihat cukup beberapa detik. Kalau mikrokontroler dan layarnya menyala terus, hampir semua energi baterai terbuang untuk waktu ketika tidak ada yang melihat. Karena itu node ini dirancang supaya sebagian besar waktunya dihabiskan dalam keadaan tidur, dan baru bekerja saat tombol ditekan.
+
+Tugas final meminta kami memilih satu dari lima alternatif node sensor, memakai \textit{deep sleep} dan \textit{light sleep} beserta alasannya, mengukur arus tiap fase, dan menghitung umur baterai 2000~mAh. Kami mengambil alternatif E. Ada dua perbedaan dari spesifikasi soal. Pertama, sensor yang dipakai adalah DHT11 karena DS18B20 tidak tersedia. Kedua, firmware ditulis dengan ESP-IDF v5.5, bukan Arduino-ESP32 core 3.x. Arduino-ESP32 core 3.x sendiri dibangun di atas ESP-IDF v5, sehingga fungsi \textit{sleep} yang dipakai sama.
+
+\section{Dasar Teori}
+
+\subsection{Mode Sleep pada ESP32-S3}
+
+ESP32-S3 punya beberapa mode daya~\cite{espsleep}. Pada \textit{light sleep}, clock ke CPU dan sebagian besar periferal digital dihentikan, tetapi isi RAM dan status register tetap tersimpan. Setelah bangun, program melanjutkan eksekusi dari baris setelah \texttt{esp\_light\_sleep\_start()}. Arus pada mode ini menurut datasheet sekitar 240~$\mu$A~\cite{s3datasheet}.
+
+Pada \textit{deep sleep}, CPU, RAM utama, dan hampir semua periferal dimatikan. Yang tetap hidup hanya domain RTC, yaitu RTC \textit{controller}, RTC memory, dan periferal RTC yang dipakai sebagai sumber bangun. Arusnya sekitar 7 sampai 8~$\mu$A. Bangun dari \textit{deep sleep} sama dengan reset, sehingga program mulai lagi dari \texttt{app\_main()}. Data yang perlu bertahan harus diletakkan di RTC memory dengan atribut \texttt{RTC\_DATA\_ATTR}.
+
+Sumber bangun yang kami pakai ada dua: \textit{timer} untuk \textit{light sleep} dan ext0 untuk \textit{deep sleep}. Ext0 membangunkan chip saat satu pin RTC (GPIO 0 sampai 21 pada ESP32-S3) berada pada level tertentu.
+
+\subsection{DHT11}
+
+DHT11 adalah sensor suhu dan kelembapan dengan antarmuka satu kabel. Mikrokontroler menarik jalur data ke LOW minimal 18~ms sebagai sinyal mulai, lalu sensor membalas dengan 40 bit data. Lebar pulsa HIGH menentukan nilai bit: sekitar 26 sampai 28~$\mu$s untuk 0 dan 70~$\mu$s untuk 1~\cite{dht11}. Sensor ini butuh jeda minimal 1 detik setelah dinyalakan dan 2 detik antar pembacaan. Jeda inilah yang kami isi dengan \textit{light sleep}. Kami memakai jeda 5 detik, lebih panjang dari batas minimal, supaya angka multimeter sempat stabil saat fase \textit{light sleep} diukur.
+
+\subsection{SSD1306}
+
+SSD1306 adalah \textit{driver} OLED 128x64 yang punya RAM gambar sendiri (GDDRAM). Setelah data gambar dikirim, layar terus menampilkannya tanpa perlu dikirim ulang oleh mikrokontroler. Karena itu ESP32-S3 boleh tidur selama layar menyala. Perintah \texttt{0xAE} mematikan panel dan \texttt{0x8D 0x10} mematikan \textit{charge pump}, sehingga arus SSD1306 turun ke sekitar 10~$\mu$A~\cite{ssd1306}.
+
+\section{Perancangan Sistem}
+
+\subsection{Perangkat Keras}
+
+\begin{table}[!htbp]
+\centering
+\caption{Komponen dan koneksi pin.}
+\label{tab:pin}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Komponen & Pin komponen & Pin ESP32-S3 \\
+\midrule
+DHT11 & DATA & GPIO 4 \\
+OLED SSD1306 & SDA / SCL & GPIO 8 / GPIO 9 \\
+Tombol & kaki 1 / kaki 2 & GPIO 5 / 3,3V \\
+Baterai 18650 2S & + / $-$ & LM2596S IN+ / IN$-$ \\
+LM2596S (5V) & OUT+ / OUT$-$ & 5V / GND \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Rangkaian lengkapnya ditunjukkan pada Gambar~\ref{fig:skematik}. Amperemeter $A_1$ mengukur arus total dari baterai, sedangkan $A_2$ mengukur arus yang masuk ke board di sisi 5~V.
+
+\begin{figure}[p]
+\centering
+\includegraphics[angle=90,height=0.85\textheight]{skematik.pdf}
+\caption{Skematik rangkaian node termometer beserta titik pengukuran arus.}
+\label{fig:skematik}
+\end{figure}
+
+Tombol dipasang ke 3,3V dengan \textit{pulldown} internal, sehingga pin bernilai 0 saat dilepas dan 1 saat ditekan. GPIO 5 dipilih karena termasuk pin RTC dan bisa dipakai untuk ext0.
+
+\subsection{Alur Program}
+
+Gambar~\ref{fig:alur} menunjukkan siklus kerja node. Satu siklus dimulai dari tombol ditekan dan berakhir saat chip kembali ke \textit{deep sleep}.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[node distance=16mm and 30mm]
+  \node[blok] (deep) {Deep sleep\\layar mati};
+  \node[blok, right=of deep] (aktif) {Aktif\\init OLED, DHT11};
+  \node[blok, below=of aktif] (light) {Light sleep\\layar nyala};
+  \node[blok, below=of deep] (baca) {Aktif\\baca suhu, tampilkan};
+  \draw[panah] (deep) -- node[lbl, above] {tombol} (aktif);
+  \draw[panah] (aktif) -- (light);
+  \draw[panah] (light.west) -- node[lbl, below] {timer} (baca.east);
+  \draw[panah] (baca.north east) -- node[lbl, sloped, above] {belum 5x} (light.north west);
+  \draw[panah] (baca) -- node[lbl, left] {sudah 5x, layar mati} (deep);
+\end{tikzpicture}
+\caption{Fase kerja node dalam satu kali penekanan tombol.}
+\label{fig:alur}
+\end{figure}
+
+\subsection{Alasan Pemilihan Mode Sleep}
+
+\textbf{Deep sleep untuk menunggu tombol.} Fase ini paling panjang, bisa berjam-jam di antara dua penekanan. Selama menunggu tidak ada data yang perlu dijaga dan tidak ada yang perlu ditampilkan, sehingga kehilangan isi RAM tidak masalah. Program cukup mulai dari awal setiap kali bangun. Satu-satunya data yang disimpan adalah jumlah bangun, dan itu muat di RTC memory.
+
+\textbf{Light sleep untuk jeda pembacaan saat layar menyala.} Di fase ini \textit{deep sleep} justru merugikan. Bangun dari \textit{deep sleep} berarti boot ulang, inisialisasi I\textsuperscript{2}C dan OLED lagi, dan hilangnya status perulangan. Boot ulang setiap 5 detik memakan waktu aktif yang lebih lama daripada jedanya sendiri. Dengan \textit{light sleep}, CPU berhenti selama jeda, lalu program lanjut ke pembacaan berikutnya. Layar tetap menampilkan angka terakhir karena gambar tersimpan di GDDRAM SSD1306.
+
+\section{Implementasi}
+
+Firmware ditulis dengan ESP-IDF v5.5 untuk target ESP32-S3. Driver DHT11 dan SSD1306 ditulis sendiri tanpa \textit{library} luar. Listing~\ref{lst:light} adalah fungsi jeda yang memakai \textit{light sleep}.
+
+\begin{lstlisting}[caption={Jeda antar pembacaan dengan light sleep.},label={lst:light}]
+static void tunggu_ms(uint32_t ms)
+{
+    fase("LIGHT SLEEP");
+    uart_wait_tx_idle_polling(CONFIG_ESP_CONSOLE_UART_NUM);
+    esp_sleep_enable_timer_wakeup((uint64_t)ms * 1000);
+    esp_light_sleep_start();
+    fase("AKTIF");
+}
+\end{lstlisting}
+
+Sebelum tidur, program menunggu UART selesai mengirim log supaya tulisan di serial monitor tidak terpotong. Fungsi \texttt{fase()} mencetak nama fase baru beserta lama fase sebelumnya dalam milidetik. Angka ini dipakai sebagai durasi pada perhitungan baterai.
+
+Listing~\ref{lst:deep} menunjukkan persiapan \textit{deep sleep}. \textit{Timer} dari \textit{light sleep} masih aktif, jadi semua sumber bangun dimatikan dulu sebelum ext0 dipasang. Program juga menunggu tombol dilepas. Kalau tidak, pin masih bernilai 1 saat masuk \textit{deep sleep} dan chip langsung bangun lagi.
+
+\begin{lstlisting}[caption={Masuk deep sleep dengan tombol sebagai sumber bangun.},label={lst:deep}]
+while (gpio_get_level(BUTTON_GPIO) == 1) {
+    vTaskDelay(pdMS_TO_TICKS(20));
+}
+esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+esp_sleep_enable_ext0_wakeup(BUTTON_GPIO, 1);
+rtc_gpio_pullup_dis(BUTTON_GPIO);
+rtc_gpio_pulldown_en(BUTTON_GPIO);
+esp_deep_sleep_start();
+\end{lstlisting}
+
+\textit{Pulldown} harus diaktifkan lewat fungsi \texttt{rtc\_gpio}, karena \textit{pulldown} GPIO biasa ikut mati saat \textit{deep sleep}. Tanpa ini pin akan mengambang dan chip bisa bangun sendiri.
+
+Untuk pembanding, firmware punya \textit{define} \texttt{PAKAI\_SLEEP}. Jika bernilai 0, jeda diganti \texttt{vTaskDelay()} dan fase menunggu tombol diganti perulangan yang membaca pin setiap 20~ms dengan CPU tetap menyala. Alur dan tampilan layarnya sama persis, sehingga perbedaan arus murni berasal dari mode \textit{sleep}.
+
+\section{Pengujian dan Hasil}
+
+\subsection{Metode Pengukuran Arus}
+
+Node dicatu dari dua sel 18650 yang disusun seri (2S, 7,4~V nominal). Tegangan baterai diturunkan ke 5~V dengan modul \textit{buck converter} LM2596S, lalu masuk ke pin 5V board dan diturunkan lagi ke 3,3~V oleh regulator di board. Multimeter digital DT-830B pada mode mA dipasang seri di antara kutub positif baterai dan IN+ LM2596S. Angka di titik ini yang dipakai untuk menghitung umur baterai karena konsumsi regulator ikut terhitung. Sebagai pembanding, arus juga diukur di sisi 5~V, yaitu antara OUT+ LM2596S dan pin 5V board. Untuk setiap fase, angka multimeter dicatat setelah stabil. Fase dikenali dari layar: layar menyala berarti \textit{light sleep}, layar mati berarti \textit{deep sleep}.
+
+Selama pengujian kami menemukan bahwa log serial lewat USB bawaan ESP32-S3 (USB-Serial/JTAG) terputus setiap kali chip tidur, sehingga sebagian log hilang. Durasi fase karena itu diambil dari konstanta di kode, yaitu $1 + 4 \times 5 = 21$ detik \textit{light sleep} untuk setiap penekanan tombol.
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a1_aktif.jpg}
+\caption{Aktif, 48,5 mA}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a1_light.jpg}
+\caption{\textit{Light sleep}, 18,5 mA}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a1_deep.jpg}
+\caption{\textit{Deep sleep}, 11,7 mA}
+\end{subfigure}
+\caption{Pengukuran di posisi $A_1$ (sisi baterai). Tanda minus pada layar multimeter muncul karena probe terpasang terbalik, besar arusnya tetap sama.}
+\label{fig:foto_a1}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a2_aktif.jpg}
+\caption{Baru menyala, 37,3 mA}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a2_light.jpg}
+\caption{\textit{Light sleep}, 12,6 mA}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\linewidth}
+\centering
+\includegraphics[height=4.2cm,width=\linewidth,keepaspectratio]{foto_a2_deep.jpg}
+\caption{\textit{Deep sleep}, 3,9 mA}
+\end{subfigure}
+\caption{Pengukuran di posisi $A_2$ (sisi 5~V). Semua pengukuran memakai DT-830B pada range 200~mA.}
+\label{fig:foto_a2}
+\end{figure}
+
+\subsection{Arus Tiap Fase}
+
+\begin{table}[!htbp]
+\centering
+\caption{Arus dan durasi tiap fase untuk satu kali penekanan tombol.}
+\label{tab:arus}
+\small
+\begin{tabularx}{\linewidth}{@{}X c c c c@{}}
+\toprule
+Fase & Durasi & Estimasi & Ukur baterai & Ukur 5V \\
+\midrule
+Aktif (boot, init, baca, kirim ke OLED) & $\pm$0,55 s & 55 mA & 48,5 mA\textsuperscript{*} & 37,3 mA\textsuperscript{*} \\
+\textit{Light sleep}, layar nyala & 21 s & 15,4 mA & 18,5 mA & 12,6 mA \\
+\textit{Deep sleep}, layar mati & sisa waktu & 0,12 mA & 11,7 mA & 3,9 mA \\
+\midrule
+Tanpa \textit{sleep}, layar nyala & 21 s & 55 mA & 48,5 mA\textsuperscript{\dag} & 37,3 mA\textsuperscript{\dag} \\
+Tanpa \textit{sleep}, menunggu tombol & sisa waktu & 40 mA & 41,7 mA\textsuperscript{\dag} & 28,6 mA\textsuperscript{\dag} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kolom estimasi diambil dari datasheet. Untuk ESP32-S3 aktif tanpa Wi-Fi sekitar 40~mA, OLED menyala sekitar 15~mA tergantung jumlah piksel yang menyala, dan DHT11 \textit{standby} sekitar 0,1~mA.
+
+\subsection{Perhitungan Umur Baterai}
+
+Arus rata-rata dihitung dari muatan tiap fase dibagi waktu satu hari:
+\begin{equation}
+  \bar{I} = \frac{\sum_i I_i \, t_i}{T}
+  \qquad
+  \text{umur} = \frac{C \cdot k}{\bar{I}}
+\end{equation}
+dengan $C = 2000$~mAh, $k = 0{,}8$ sebagai faktor kapasitas yang benar-benar bisa dipakai, dan $T = 24$~jam. Kami mengasumsikan tombol ditekan 20 kali sehari.
+
+Dengan angka estimasi, satu kali penekanan memakan:
+\begin{align*}
+Q_\text{aktif} &= 0{,}55~\text{s} \times 55~\text{mA} = 30{,}3~\text{mAs} \\
+Q_\text{light} &= 21~\text{s} \times 15{,}4~\text{mA} = 323{,}4~\text{mAs} \\
+Q_\text{tekan} &= 353{,}7~\text{mAs} = 0{,}098~\text{mAh}
+\end{align*}
+Dalam sehari, 20 penekanan memakan $1{,}97$~mAh dan \textit{deep sleep} memakan $24 \times 0{,}12 = 2{,}88$~mAh, total $4{,}85$~mAh per hari. Umur baterainya:
+\[
+\frac{2000 \times 0{,}8}{4{,}85} \approx 330~\text{hari}.
+\]
+Tanpa \textit{sleep}, chip menyala terus sekitar 40~mA sehingga baterai hanya bertahan $2000 \times 0{,}8 / 40 = 40$~jam, kurang dari dua hari.
+
+Fase aktif hanya berlangsung sekitar 50~ms setiap pembacaan, ditambah sekitar 0,3~detik saat boot. Fase ini terlalu singkat untuk dibaca dengan stabil, sehingga yang tercatat hanya lonjakan tertinggi yang terlihat di multimeter, yaitu 48,5~mA (tanda * pada Tabel~\ref{tab:arus}). Angka ini kami pakai sebagai arus fase aktif, dengan durasi total 0,55~detik dari estimasi. Dengan hasil ukur di sisi baterai:
+\begin{align*}
+Q_\text{aktif} &= 0{,}55~\text{s} \times 48{,}5~\text{mA} = 26{,}7~\text{mAs} \\
+Q_\text{light} &= 21~\text{s} \times 18{,}5~\text{mA} = 388{,}5~\text{mAs} \\
+Q_\text{tekan} &= 415{,}2~\text{mAs} = 0{,}115~\text{mAh} \\
+Q_\text{hari} &= 20 \times 0{,}115 + 24 \times 11{,}7 = 2{,}31 + 280{,}8 = 283{,}1~\text{mAh}
+\end{align*}
+sehingga umur baterainya
+\[
+\frac{2000 \times 0{,}8}{283{,}1} \approx 5{,}7~\text{hari}.
+\]
+Mode tanpa \textit{sleep} tidak sempat kami ukur karena baterai sudah tidak tersedia. Arusnya kami turunkan dari hasil ukur yang ada (tanda \dag{} pada Tabel~\ref{tab:arus}). Saat layar menyala, CPU bekerja terus seperti pada fase aktif, sehingga dipakai 48,5~mA. Saat menunggu tombol, CPU tetap bekerja tetapi OLED mati. Arus OLED diperkirakan dari selisih \textit{light sleep} dan \textit{deep sleep}, yaitu $18{,}5 - 11{,}7 = 6{,}8$~mA, sehingga arus menunggu tombol sekitar $48{,}5 - 6{,}8 = 41{,}7$~mA. Dengan cara yang sama untuk sisi 5~V didapat 37,3~mA dan $37{,}3 - (12{,}6 - 3{,}9) = 28{,}6$~mA.
+\begin{align*}
+Q_\text{hari} &= 20 \times 21~\text{s} \times 48{,}5~\text{mA} + (86400 - 420)~\text{s} \times 41{,}7~\text{mA} \\
+&= 5{,}7 + 995{,}9 = 1001{,}6~\text{mAh}
+\end{align*}
+\[
+\frac{2000 \times 0{,}8}{1001{,}6} \approx 1{,}6~\text{hari} \approx 38~\text{jam}.
+\]
+Angka 48,5~mA adalah lonjakan saat boot. Saat CPU hanya menunggu di \texttt{vTaskDelay()}, FreeRTOS menghentikan CPU sejenak di \textit{idle task}, sehingga arus sebenarnya kemungkinan lebih rendah. Karena itu 38 jam ini sebaiknya dibaca sebagai batas bawah. Dibanding 5,7 hari dengan \textit{sleep}, node tanpa \textit{sleep} habis sekitar 3,6 kali lebih cepat.
+
+\subsection{Pembahasan}
+
+Arus \textit{light sleep} terukur 18,5~mA, tidak jauh dari estimasi 15,4~mA. Pada fase ini beban terbesar adalah OLED yang menyala, sehingga angkanya memang ditentukan oleh layar. Selisih besar justru ada di \textit{deep sleep}: terukur 11,7~mA, sekitar 100 kali estimasi 0,12~mA. Akibatnya umur baterai turun dari 330 hari pada estimasi menjadi 5,7 hari. Dari 283~mAh yang terpakai per hari, 280,8~mAh habis saat \textit{deep sleep}, sedangkan bagian yang dipakai untuk menampilkan suhu hanya 2,31~mAh. Lonjakan fase aktif (48,5~mA) juga sedikit di bawah estimasi 55~mA.
+
+Dari perhitungan estimasi, energi terbesar justru habis di \textit{deep sleep}, bukan saat aktif. Penyebabnya waktu \textit{deep sleep} yang jauh lebih lama, dan di dalam 0,12~mA itu bagian terbesarnya adalah arus \textit{standby} DHT11 (sekitar 0,1~mA), bukan ESP32-S3. Kalau catu DHT11 diambil dari GPIO dan dimatikan sebelum \textit{deep sleep}, arus tidur bisa turun mendekati 20~$\mu$A. Saat layar menyala, OLED menjadi beban terbesar, sehingga memperpendek waktu tampil juga langsung memperpanjang umur baterai.
+
+Pengukuran di board pengembangan perlu diperhatikan. LED \textit{power}, regulator, dan rangkaian USB di board ikut menarik arus sehingga arus \textit{deep sleep} yang terbaca bisa jauh di atas angka datasheet. Hal yang sama berlaku untuk LM2596S. Modul ini punya arus diam sekitar 5 sampai 10~mA ditambah LED indikator, sehingga pada fase \textit{deep sleep} justru regulator yang menjadi beban terbesar. Selisih arus antara sisi baterai dan sisi 5~V pada Tabel~\ref{tab:arus} menunjukkan seberapa besar porsi regulator. Karena tegangan kedua sisi berbeda, yang dibandingkan adalah dayanya. Dengan tegangan baterai nominal 7,4~V:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Fase & Daya dari baterai & Daya ke board & Hilang di regulator \\
+\midrule
+\textit{Light sleep} & $7{,}4 \times 18{,}5 = 136{,}9$ mW & $5 \times 12{,}6 = 63{,}0$ mW & 73,9 mW (54\%) \\
+\textit{Deep sleep} & $7{,}4 \times 11{,}7 = 86{,}6$ mW & $5 \times 3{,}9 = 19{,}5$ mW & 67,1 mW (77\%) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Saat \textit{deep sleep}, tiga perempat daya baterai habis di LM2596S, bukan di board. Angka yang hilang hampir sama di kedua fase (sekitar 70~mW), yang cocok dengan sifat arus diam regulator dan LED indikatornya yang tidak bergantung pada beban. Board sendiri pada \textit{deep sleep} masih menarik 3,9~mA, jauh di atas 10~$\mu$A milik ESP32-S3, karena regulator 3,3~V dan LED di board. Kalau ingin node ini benar-benar hemat, langkah pertama adalah mengganti LM2596S dengan regulator yang arus diamnya kecil, lalu memakai modul ESP32-S3 tanpa LED dan rangkaian USB.
+
+\subsection{Kendala}
+
+\textbf{DHT11 gagal dibaca selang-seling.} Pada pengujian awal, pembacaan ke-2 dan ke-4 selalu \texttt{ESP\_ERR\_TIMEOUT}, sementara pembacaan ke-1, 3, dan 5 berhasil. Pola yang sama muncul di mode tanpa \textit{sleep} dan saat jeda dinaikkan ke 2,5 detik, jadi penyebabnya bukan \textit{light sleep} maupun jeda yang kurang. Polanya selalu sama: pembacaan setelah yang berhasil pasti gagal. Driver lama mengganti arah pin beberapa kali (\textit{output}, \textit{input}, lalu kembali ke \textit{open-drain}) dan hanya mengembalikan pin ke \textit{open-drain} jika pembacaan berhasil. Kami menyederhanakannya: pin dibiarkan \textit{open-drain} terus, menulis 0 menarik jalur ke LOW dan menulis 1 melepasnya. Setelah perubahan ini kelima pembacaan berhasil dengan jeda 2 detik, termasuk saat memakai \textit{light sleep}.
+
+\textbf{Log serial terputus saat tidur.} Board memakai USB bawaan ESP32-S3 (USB-Serial/JTAG). Koneksi USB ini ikut mati saat chip masuk \textit{light sleep} maupun \textit{deep sleep}, sehingga sebagian besar log hilang dan port serial menghilang dari laptop selama \textit{deep sleep}. Untuk \textit{flash} ulang, board harus dimasukkan ke mode \textit{download} dengan menahan tombol BOOT lalu menekan RST.
+
+\section{Kesimpulan}
+
+\begin{enumerate}
+  \item Node termometer berhasil dibuat dengan ESP32-S3, DHT11, dan SSD1306. Layar hanya menyala setelah tombol ditekan, lalu node kembali tidur. Pengujian di board menunjukkan alur ini berjalan sesuai rancangan.
+  \item \textit{Deep sleep} cocok untuk fase menunggu tombol karena fasenya panjang dan tidak ada data yang perlu dijaga. \textit{Light sleep} cocok untuk jeda pembacaan DHT11 karena program harus lanjut tanpa boot ulang dan layar tetap menampilkan data.
+  \item Arus terukur di sisi baterai adalah sekitar 48,5~mA (lonjakan) pada fase aktif, 18,5~mA pada \textit{light sleep}, dan 11,7~mA pada \textit{deep sleep}. Di sisi 5~V angkanya 37,3~mA, 12,6~mA, dan 3,9~mA. Saat \textit{deep sleep}, sekitar 77\% daya baterai habis di regulator LM2596S. Dengan 20 penekanan per hari, baterai 2000~mAh bertahan sekitar 5,7 hari, dibanding sekitar 38 jam tanpa \textit{sleep} berdasarkan perkiraan dari data ukur.
+\end{enumerate}
+
+\begin{thebibliography}{9}
+
+\bibitem{espsleep}
+Espressif Systems, ``Sleep Modes,'' \textit{ESP-IDF Programming Guide v5.5 (ESP32-S3)}. [Online]. Tersedia: \url{https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/system/sleep_modes.html}
+
+\bibitem{s3datasheet}
+Espressif Systems, \textit{ESP32-S3 Series Datasheet}.
+
+\bibitem{dht11}
+Aosong Electronics, \textit{DHT11 Humidity and Temperature Sensor Datasheet}.
+
+\bibitem{ssd1306}
+Solomon Systech, \textit{SSD1306 128x64 Dot Matrix OLED/PLED Segment/Common Driver with Controller}, Rev.\ 1.1, 2008.
+
+\end{thebibliography}
+
+\newpage
+\appendix
+\section*{Lampiran}
+\addcontentsline{toc}{section}{Lampiran}
+
+\subsection*{A. Kode Program}
+
+Kode lengkap tersedia di \url{https://github.com/Machive5/esp32_temp_with_deep_sleep}.
+
+\subsection*{B. Pembagian Kerja}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l X p{4.2cm}@{}}
+\toprule
+No & Bagian & Anggota \\
+\midrule
+1 & Perakitan rangkaian awal dan kode pembacaan sensor & Abrar Rafi Dwianto \\
+2 & Kode \textit{deep sleep} dan \textit{light sleep}, perbaikan driver DHT11 & Abrar Rafi Dwianto, Yuke Brilliant Hestiavin \\
+3 & Pengukuran arus dan perhitungan umur baterai & Abrar Rafi Dwianto, Yuke Brilliant Hestiavin \\
+4 & Penyusunan laporan & Abrar Rafi Dwianto, Yuke Brilliant Hestiavin \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}
