@@ -29,7 +29,7 @@
 #define OLED_FREQ_HZ        400000
 
 #define JEDA_AWAL_MS        1000
-#define JEDA_BACA_MS        2000         // DHT11 minimal 2 detik
+#define JEDA_BACA_MS        5000         // DHT11 minimal 2 detik, dibuat 5 biar multimeter sempat stabil
 #define JUMLAH_BACA         5
 
 static const char *TAG = "fp_embed";
