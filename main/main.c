@@ -16,6 +16,9 @@
 #include "dht11.h"
 #include "ssd1306.h"
 
+// 1 = pakai light sleep + deep sleep, 0 = tanpa sleep (buat pembanding arus)
+#define PAKAI_SLEEP         1
+
 #define DHT11_GPIO          GPIO_NUM_4
 #define BUTTON_GPIO         GPIO_NUM_5   // harus pin RTC (0-21) biar bisa jadi sumber wakeup
 
@@ -43,11 +46,15 @@ static void fase(const char *nama)
 
 static void tunggu_ms(uint32_t ms)
 {
+#if PAKAI_SLEEP
     fase("LIGHT SLEEP");
     uart_wait_tx_idle_polling(CONFIG_ESP_CONSOLE_UART_NUM);  // biar log tidak kepotong
     esp_sleep_enable_timer_wakeup((uint64_t)ms * 1000);
     esp_light_sleep_start();
     fase("AKTIF");
+#else
+    vTaskDelay(pdMS_TO_TICKS(ms));
+#endif
 }
 
 static void tampilkan(ssd1306_t *oled, esp_err_t status, dht11_data_t *data)
@@ -80,6 +87,7 @@ static void tunggu_tombol(void)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 
+#if PAKAI_SLEEP
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     esp_sleep_enable_ext0_wakeup(BUTTON_GPIO, 1);
     rtc_gpio_pullup_dis(BUTTON_GPIO);
@@ -88,6 +96,13 @@ static void tunggu_tombol(void)
     fase("DEEP SLEEP");
     uart_wait_tx_idle_polling(CONFIG_ESP_CONSOLE_UART_NUM);
     esp_deep_sleep_start();
+#else
+    fase("IDLE (tanpa sleep)");
+    while (gpio_get_level(BUTTON_GPIO) == 0) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    esp_restart();  // biar alurnya sama dengan bangun dari deep sleep
+#endif
 }
 
 void app_main(void)
