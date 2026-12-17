@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -46,19 +45,12 @@ esp_err_t dht11_read(gpio_num_t pin, dht11_data_t *out_data)
 
     uint8_t raw[5] = {0};
 
-    // Host start signal: pull LOW for >= 18 ms (yield via RTOS delay)
-    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    // pin tetap open-drain: tulis 0 = tarik LOW, tulis 1 = lepas (ditarik pull-up)
     gpio_set_level(pin, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
 
-    // Critical section for microsecond-sensitive handshake and 40-bit readout
     taskENTER_CRITICAL(&s_dht_mux);
-
-    // Pull HIGH for 30 us, then release bus to input (with pull-up)
     gpio_set_level(pin, 1);
-    esp_rom_delay_us(30);
-    gpio_set_direction(pin, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
 
     // DHT11 response: ~80 us LOW, then ~80 us HIGH, then LOW to start bit 0
     if (wait_for_level(pin, 0, 100) < 0 ||
@@ -89,10 +81,6 @@ esp_err_t dht11_read(gpio_num_t pin, dht11_data_t *out_data)
     }
 
     taskEXIT_CRITICAL(&s_dht_mux);
-
-    // Restore idle HIGH state
-    gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT_OD);
-    gpio_set_level(pin, 1);
 
     uint8_t checksum = (uint8_t)((raw[0] + raw[1] + raw[2] + raw[3]) & 0xFF);
     if (checksum != raw[4]) {
