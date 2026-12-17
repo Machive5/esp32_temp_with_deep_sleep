@@ -293,3 +293,10 @@ esp_err_t ssd1306_flush(ssd1306_t *dev)
 
     return ESP_OK;
 }
+
+esp_err_t ssd1306_set_display(ssd1306_t *dev, bool on)
+{
+    // 0x8D 0x14 = charge pump on, 0x8D 0x10 = off, 0xAF/0xAE = display on/off
+    uint8_t cmds[3] = {0x8D, on ? 0x14 : 0x10, on ? 0xAF : 0xAE};
+    return ssd1306_send_cmds(dev, cmds, sizeof(cmds));
+}
